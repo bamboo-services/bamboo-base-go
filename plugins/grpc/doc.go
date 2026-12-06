@@ -12,8 +12,9 @@
 //
 //   - 构造阶段：通过 [New] 函数配置并返回 [application.PluginInfo] 与构造工厂，
 //     构造期不执行任何端口绑定、网络 I/O 或后台 goroutine 启动；
-//   - 启动阶段（[Plugin.Start]）：分配 TCP 端口监听，创建原生 [grpc.Server]，
-//     注册私有桥接拦截器链与业务 [ServiceRegistrar] 服务，并按配置启用反射；
+//   - 启动阶段（[Plugin.Start]）：按 [WithListenerFactory] > [WithListener] > [WithAddr]
+//     优先级获取或创建底层 [net.Listener]（支持 Unix Domain Socket、TLS、yamux 虚拟监听或默认 TCP），
+//     创建原生 [grpc.Server]，注册私有桥接拦截器链与业务 [ServiceRegistrar] 服务，并按配置启用反射；
 //   - 运行阶段（[Plugin.Run]）：接收应用层注入的可信生命周期上下文，
 //     启动 Server 监听并阻塞运行直至服务停止；
 //   - 关闸阶段（[Plugin.Quiesce]）：关闭新请求入站准入闸门，立即拒绝后续新请求，
@@ -69,7 +70,8 @@
 //
 //   - 重复启动：[grpcresult.InvalidState]，根因保留 [ErrServerAlreadyStarted]；
 //   - 未启动即调用 [Plugin.Run]：[grpcresult.ServiceUnavailable]，根因保留 [ErrNotStarted]；
-//   - 端口监听失败、服务循环异常退出、优雅停机与监听器关闭失败：
+//   - 端口监听失败、自定义监听器工厂报错或返回空监听器（根因保留 [ErrNilListener]）、
+//     服务循环异常退出、优雅停机与监听器关闭失败：
 //     [grpcresult.InternalError]，底层错误继续作为根因保留；
 //   - 启动或停机上下文取消与超时：经 [foundation/v2/control] 归一为控制类错误码，
 //     原生 context 哨兵继续作为根因保留。

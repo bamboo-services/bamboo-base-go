@@ -38,7 +38,7 @@ grpc/
 | 任务 | 位置 | 说明 |
 |------|------|------|
 | 注册 gRPC 插件 | `plugin.go` → `New(opts ...Option)` | 返回受管 `application.Plugin`（Key: `grpc`） |
-| 配置监听与端口 | `plugin.go` → `WithListener()` / `WithPort()` | 默认读取 `GRPC_PORT`（默认 1119） |
+| 配置监听与端口 | `plugin.go` → `WithListenerFactory()` / `WithListener()` / `WithAddr()` | 优先级 `WithListenerFactory` > `WithListener` > `WithAddr`，默认读取 `GRPC_PORT`（默认 1119） |
 | 注册 gRPC 服务 | `plugin.go` → `WithServiceRegistrar()` | 传入业务注册函数 `func(server grpc.ServiceRegistrar)` |
 | 注册服务级中间件 | `middleware/middleware.go` → `UseUnary()` / `UseStream()` | 通过 `Registry` 实例按服务名绑定洋葱模型链 |
 | 绑定独立中间件注册表 | `plugin.go` → `WithMiddlewareRegistry()` | 显式注入已配置的中间件注册表 |

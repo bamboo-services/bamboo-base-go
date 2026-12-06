@@ -35,6 +35,7 @@ var (
 	ErrNoLifetimeContext    = errors.New("grpc: 缺少 lifetime context") // 缺少可信的生命周期上下文，无法完成服务启动与运行。
 	ErrStopTimeout          = errors.New("grpc: 停机等待超时")              // 服务在执行优雅停机排空等待时超过了预设的超时预算。
 	ErrNotStarted           = errors.New("grpc: 服务尚未启动")              // 插件尚未完成 [Plugin.Start]，服务不可用。
+	ErrNilListener          = errors.New("grpc: 自定义监听器工厂返回空监听器")      // 通过 [WithListenerFactory] 注入的工厂函数在未报错时返回了 nil 监听器。
 )
 
 // normalizeLifecycleErr 按内核统一的归因顺序归一生命周期内部失败。
@@ -86,14 +87,23 @@ func joinLifecycleErrs(errs ...*apperr.Error) *apperr.Error {
 // protobuf 编译器生成的 RegisterXxxServer 方法。回调中不应启动长驻循环或阻塞操作。
 type ServiceRegistrar func(ctx context.Context, s *grpc.Server)
 
+// ListenerFactory 是在 [Plugin.Start] 阶段按需惰性构造底层 [net.Listener] 的工厂函数。
+//
+// 通过 [WithListenerFactory] 注入本回调后，网络监听器的创建被推迟至启动阶段执行，
+// 从而在 [New] 构造期严格保持零网络 I/O 约束。适用于 Unix Domain Socket、TLS 监听、
+// 多路复用虚拟监听（如 yamux）或依赖启动上下文动态解析监听地址的场景。
+type ListenerFactory func(ctx context.Context) (net.Listener, error)
+
 // Option 为 gRPC 插件的函数式配置项。
 //
-// 传入 [New] 用于在构造期定制监听端口、依赖项、拦截器与日志器。
+// 传入 [New] 用于在构造期定制监听方式、依赖项、拦截器与日志器。
 // nil 选项函数在执行时会被安全忽略。
 type Option func(*config)
 
 type config struct {
 	addr               string
+	listener           net.Listener
+	listenerFactory    ListenerFactory
 	key                ctxkey.Key
 	name               string
 	requires           []ctxkey.Key
@@ -107,15 +117,58 @@ type config struct {
 	reflectionSet      bool
 }
 
-// WithAddr 设置 gRPC 服务的网络监听地址（例如 ":9090" 或 "127.0.0.1:0"）。
+// WithAddr 设置 gRPC 服务的 TCP 网络监听地址（例如 ":9090" 或 "127.0.0.1:0"）。
 //
 // 显式传入非空字符串时优先采用；未显式指定或传入空字符串时，
 // 默认从环境变量 GRPC_PORT 读取端口数值（缺省或非法端口范围时回退为 1119），
 // 并最终拼接为 ":<port>" 格式的监听地址。
+//
+// 监听方式优先级为：[WithListenerFactory] > [WithListener] > [WithAddr]。
+// 当同时配置了 [WithListenerFactory] 或 [WithListener] 时，本选项的 TCP 地址将被忽略。
 func WithAddr(addr string) Option {
 	return func(c *config) {
 		if addr != "" {
 			c.addr = addr
+		}
+	}
+}
+
+// WithListener 注入一个由调用方预创建好的自定义 [net.Listener]（如 Unix Domain Socket、
+// TLS Listener 或 yamux 虚拟监听器）。
+//
+// 若传入 nil，该选项将被安全忽略。监听方式优先级为：[WithListenerFactory] > [WithListener] > [WithAddr]。
+//
+// 生命周期与所有权语义：
+//   - 当 [Plugin.Start] 成功完成后，插件接管该监听器的生命周期，并在 [Plugin.Stop] 阶段负责关闭
+//     （关闭时自动忽略 [net.ErrClosed]，自定义监听器应保证 Close 幂等或返回 [net.ErrClosed]）；
+//   - 若 [Plugin.Start] 未调用，或在启动完成前因错误或 panic 中止，插件不会关闭该外部注入的监听器；
+//   - 由于单个 [net.Listener] 不可重复关闭或跨实例复用，本选项面向单实例场景；
+//     若需遵守构造期零网络 I/O 约束或支持多实例工厂复用，建议优先使用 [WithListenerFactory]。
+func WithListener(ln net.Listener) Option {
+	return func(c *config) {
+		if ln != nil {
+			c.listener = ln
+		}
+	}
+}
+
+// WithListenerFactory 注册在 [Plugin.Start] 阶段惰性构造 [net.Listener] 的工厂函数。
+//
+// 若传入 nil，该选项将被安全忽略。监听方式优先级为：[WithListenerFactory] > [WithListener] > [WithAddr]。
+//
+// 生命周期与错误归一语义：
+//   - 工厂函数仅在 [Plugin.Start] 阶段执行一次，构造期（[New]）不执行任何网络 I/O；
+//   - 若工厂返回错误，[Plugin.Start] 会通过统一的生命周期错误归一逻辑转换错误
+//     （保留 [*apperr.Error]、按控制类归一取消/超时、其余归入 [grpcresult.InternalError] 并保留根因），
+//     若工厂同时返回了非空监听器则立即关闭以防泄漏；
+//   - 若工厂在未返回错误时返回了 nil 监听器，[Plugin.Start] 返回错误码 [grpcresult.InternalError]
+//     且以 [ErrNilListener] 为根因的统一错误；
+//   - 若工厂创建成功但启动后续步骤（如 [ServiceRegistrar]）发生异常或 panic，
+//     [Plugin.Start] 会立即关闭该监听器释放底层资源。
+func WithListenerFactory(fn ListenerFactory) Option {
+	return func(c *config) {
+		if fn != nil {
+			c.listenerFactory = fn
 		}
 	}
 }
@@ -315,6 +368,10 @@ func (w *wrappedServerStream) Context() context.Context {
 type Plugin struct {
 	cfg config
 
+	stateMu  sync.RWMutex
+	starting bool
+	started  bool
+
 	server   *grpc.Server
 	listener net.Listener
 
@@ -371,6 +428,8 @@ func New(opts ...Option) (application.PluginInfo, func() application.RunnablePlu
 	// 选项切片深拷贝快照，防止外部修改复用
 	cfgSnapshot := config{
 		addr:               cfg.addr,
+		listener:           cfg.listener,
+		listenerFactory:    cfg.listenerFactory,
 		key:                cfg.key,
 		name:               cfg.name,
 		requires:           append([]ctxkey.Key(nil), cfg.requires...),
@@ -417,49 +476,150 @@ func New(opts ...Option) (application.PluginInfo, func() application.RunnablePlu
 
 // Addr 返回已分配或配置的监听地址字符串。
 //
-// 若服务已通过 [Plugin.Start] 成功绑定端口，返回底层 socket 的实际地址（如 "127.0.0.1:9090"）；
-// 若服务尚未启动，返回经过默认规则解析后的监听地址配置（例如 ":1119"）。
+// 地址解析遵循以下规则：
+//   - 若服务已通过 [Plugin.Start] 获取监听器，返回底层监听器的实际地址字符串（如 "127.0.0.1:9090" 或 Unix Socket 路径）；
+//   - 若服务尚未启动但配置了 [WithListenerFactory]，因监听器在启动阶段才惰性构造，此时返回空字符串；
+//   - 若服务尚未启动但通过 [WithListener] 注入了监听器，返回注入监听器的地址字符串；
+//   - 其余情况返回经过默认规则解析后的 TCP 监听地址配置（例如 ":1119"）。
+//
 // 该方法可并发安全调用。
 func (p *Plugin) Addr() string {
-	if p.listener != nil {
-		return p.listener.Addr().String()
+	p.stateMu.RLock()
+	ln := p.listener
+	p.stateMu.RUnlock()
+	if ln != nil {
+		if addr := ln.Addr(); addr != nil {
+			return addr.String()
+		}
+		return ""
+	}
+	if p.cfg.listenerFactory != nil {
+		return ""
+	}
+	if p.cfg.listener != nil {
+		if addr := p.cfg.listener.Addr(); addr != nil {
+			return addr.String()
+		}
+		return ""
 	}
 	return resolveGRPCAddr(p.cfg.addr)
 }
 
-// Start 完成端口监听分配、Server 初始化、私有拦截器装配与业务 Service 挂载。
+// Listener 返回插件当前持有的底层 [net.Listener] 只读引用。
+//
+// 在 [Plugin.Start] 获取监听器之前返回 nil；启动成功后返回实际承载 gRPC 服务流量的监听器
+// （可能来自 [WithListenerFactory]、[WithListener] 或默认 TCP 监听）。
+// 调用方可通过返回的监听器获取完整的 [net.Addr]（包含网络协议与地址），但不应绕过插件生命周期直接关闭该监听器。
+// 该方法可并发安全调用。
+func (p *Plugin) Listener() net.Listener {
+	p.stateMu.RLock()
+	defer p.stateMu.RUnlock()
+	return p.listener
+}
+
+// acquireListener 按优先级获取或构造底层网络监听器。
+//
+// 优先级从高到低依次为：[WithListenerFactory] > [WithListener] > [WithAddr]（默认 TCP 监听）。
+// 返回值 owned 为 true 表示监听器由本次 Start 主动构造，若启动后续步骤失败或发生 panic，
+// 需由 [Plugin.Start] 负责立即关闭回收；owned 为 false 表示监听器由调用方经 [WithListener] 预创建注入，
+// 仅在 Start 成功后才交由插件托管并在 [Plugin.Stop] 中关闭。
+func (p *Plugin) acquireListener(ctx context.Context) (net.Listener, bool, *apperr.Error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, false, normalizeLifecycleErr(grpcresult.InternalError, "启动监听前上下文已取消或超时", err)
+		}
+	}
+
+	if p.cfg.listenerFactory != nil {
+		ln, err := p.cfg.listenerFactory(ctx)
+		if err != nil {
+			if ln != nil {
+				_ = ln.Close()
+			}
+			return nil, false, normalizeLifecycleErr(grpcresult.InternalError, "创建自定义监听器失败", err)
+		}
+		if ln == nil {
+			return nil, false, apperr.From(grpcresult.InternalError, "自定义监听器工厂返回空监听器", ErrNilListener)
+		}
+		return ln, true, nil
+	}
+
+	if p.cfg.listener != nil {
+		return p.cfg.listener, false, nil
+	}
+
+	targetAddr := resolveGRPCAddr(p.cfg.addr)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", targetAddr)
+	if err != nil {
+		return nil, false, normalizeLifecycleErr(grpcresult.InternalError, apperr.ErrMessage("监听地址 "+targetAddr+" 失败"), err)
+	}
+	return ln, true, nil
+}
+
+// Start 完成监听器获取、Server 初始化、私有拦截器装配与业务 Service 挂载。
 //
 // 启动逻辑依循以下顺序执行：
-//  1. 状态检查：若底层 listener 已分配，说明服务重复启动，返回以
-//     [ErrServerAlreadyStarted] 为根因、错误码为 [grpcresult.InvalidState] 的统一错误；
-//  2. 强制上下文派生：从传入的 ctx 中提取应用级 Force 取消分支，用于超时强杀联动；
-//  3. 端口监听：调用底层网络库在目标地址启动 TCP 监听；
+//  1. 状态检查：若服务正在启动或已完成启动，返回以 [ErrServerAlreadyStarted] 为根因、
+//     错误码为 [grpcresult.InvalidState] 的统一错误，且不影响既有运行态监听器；
+//  2. 监听器获取：按 [WithListenerFactory] > [WithListener] > [WithAddr]（默认 TCP）优先级获取 [net.Listener]；
+//  3. 强制上下文派生：从传入的 ctx 中提取应用级 Force 取消分支，用于超时强杀联动；
 //  4. 拦截器组装：依次将框架内置入口桥接拦截器与自定义拦截器拼接成链；
 //  5. Server 初始化：创建原生 [grpc.Server] 并依次执行已注册的 [ServiceRegistrar]；
 //  6. 反射注册：若配置或环境变量开启反射，则通过 [reflection.Register] 挂载反射服务。
 //
-// 若启动过程中遇到端口占用或网络监听失败，将立即触发内部清理，
-// 并返回错误码 [grpcresult.InternalError]、带有地址说明的统一错误，底层错误继续作为根因保留。
+// 若启动过程中遇到上下文取消、监听器构造失败或业务注册回调 panic，将立即触发内部清理：
+// 由本次 Start 主动创建的监听器（来自 [WithListenerFactory] 或默认 TCP 监听）会被立即关闭，
+// 经 [WithListener] 外部预注入的监听器则保持原状交还调用方；失败错误经统一归一逻辑返回，底层错误继续作为根因保留。
 func (p *Plugin) Start(ctx context.Context) *apperr.Error {
-	if p.listener != nil {
+	p.stateMu.Lock()
+	if p.started || p.starting {
+		p.stateMu.Unlock()
 		return apperr.From(grpcresult.InvalidState, "服务已启动，禁止重复启动", ErrServerAlreadyStarted)
+	}
+	p.starting = true
+	p.stateMu.Unlock()
+
+	startSucceeded := false
+	var createdListener net.Listener
+	defer func() {
+		if startSucceeded {
+			return
+		}
+		p.stateMu.Lock()
+		p.starting = false
+		p.listener = nil
+		p.server = nil
+		cancelForce := p.cancelForce
+		p.cancelForce = nil
+		p.forceCtx = nil
+		p.stateMu.Unlock()
+
+		if cancelForce != nil {
+			cancelForce()
+		}
+		if createdListener != nil {
+			_ = createdListener.Close()
+		}
+	}()
+
+	// 按优先级获取或构造网络监听器
+	ln, owned, listenErr := p.acquireListener(ctx)
+	if listenErr != nil {
+		return listenErr
+	}
+	if owned {
+		createdListener = ln
 	}
 
 	// 派生实例私有的强制取消分支
-	p.forceCtx, p.cancelForce = context.WithCancel(application.ForceContext(ctx))
+	forceCtx, cancelForce := context.WithCancel(application.ForceContext(ctx))
 
-	targetAddr := resolveGRPCAddr(p.cfg.addr)
-
-	// 监听端口
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", targetAddr)
-	if err != nil {
-		if p.cancelForce != nil {
-			p.cancelForce()
-		}
-		return normalizeLifecycleErr(grpcresult.InternalError, apperr.ErrMessage("监听地址 "+targetAddr+" 失败"), err)
-	}
+	p.stateMu.Lock()
+	p.forceCtx = forceCtx
+	p.cancelForce = cancelForce
 	p.listener = ln
+	p.stateMu.Unlock()
 
 	// 构建实例私有的一元与流式拦截器链
 	unaryChain := []grpc.UnaryServerInterceptor{
@@ -478,12 +638,15 @@ func (p *Plugin) Start(ctx context.Context) *apperr.Error {
 	}
 	serverOpts = append(serverOpts, p.cfg.serverOptions...)
 
-	p.server = grpc.NewServer(serverOpts...)
+	srv := grpc.NewServer(serverOpts...)
+	p.stateMu.Lock()
+	p.server = srv
+	p.stateMu.Unlock()
 
 	// 注册业务 Service
 	for _, reg := range p.cfg.registrars {
 		if reg != nil {
-			reg(ctx, p.server)
+			reg(ctx, srv)
 		}
 	}
 
@@ -500,8 +663,14 @@ func (p *Plugin) Start(ctx context.Context) *apperr.Error {
 		}
 	}
 	if enabled {
-		reflection.Register(p.server)
+		reflection.Register(srv)
 	}
+
+	p.stateMu.Lock()
+	p.started = true
+	p.starting = false
+	p.stateMu.Unlock()
+	startSucceeded = true
 
 	return nil
 }
@@ -516,7 +685,12 @@ func (p *Plugin) Start(ctx context.Context) *apperr.Error {
 // 若服务因 [grpc.ErrServerStopped] 退出，本方法正常返回 nil，不视作异常；
 // 其余非预期的退出原因归一为错误码 [grpcresult.InternalError] 的统一错误，底层错误继续作为根因保留。
 func (p *Plugin) Run(lifetimeCtx context.Context) *apperr.Error {
-	if p.server == nil || p.listener == nil {
+	p.stateMu.RLock()
+	started := p.started
+	srv := p.server
+	ln := p.listener
+	p.stateMu.RUnlock()
+	if !started || srv == nil || ln == nil {
 		return apperr.From(grpcresult.ServiceUnavailable, "服务未完成 Start 即调用 Run", ErrNotStarted)
 	}
 
@@ -524,7 +698,7 @@ func (p *Plugin) Run(lifetimeCtx context.Context) *apperr.Error {
 	p.lifetimeCtx = lifetimeCtx
 	p.lifetimeMu.Unlock()
 
-	err := p.server.Serve(p.listener)
+	err := srv.Serve(ln)
 	if err != nil && !errors.Is(err, grpc.ErrServerStopped) {
 		return normalizeLifecycleErr(grpcresult.InternalError, "gRPC 服务监听循环异常退出", err)
 	}
@@ -550,7 +724,7 @@ func (p *Plugin) Quiesce(ctx context.Context) *apperr.Error {
 //     立即调用 [grpc.Server.Stop] 强制中断底层网络连接；
 //  4. 核心保障：无超时等待飞行中的所有 Handler 与 Stream 完全排空（waitDrained），
 //     绝不因外部 ctx 截止而假返回或提前释放底层资源；
-//  5. 显式关闭 listener 并返回汇总的关闭错误。
+//  5. 显式关闭已托管的 listener（自动忽略 [net.ErrClosed]）并返回汇总的关闭错误。
 func (p *Plugin) Stop(ctx context.Context) *apperr.Error {
 	p.stopOnce.Do(func() {
 		p.stopErr = p.doStop(ctx)
@@ -561,15 +735,22 @@ func (p *Plugin) Stop(ctx context.Context) *apperr.Error {
 }
 
 func (p *Plugin) doStop(ctx context.Context) (stopReason *apperr.Error) {
+	p.stateMu.RLock()
+	srv := p.server
+	ln := p.listener
+	forceCtx := p.forceCtx
+	cancelForce := p.cancelForce
+	p.stateMu.RUnlock()
+
 	defer func() {
-		if p.cancelForce != nil {
-			p.cancelForce()
+		if cancelForce != nil {
+			cancelForce()
 		}
 	}()
 
-	if p.server == nil {
-		if p.listener != nil {
-			if err := p.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+	if srv == nil {
+		if ln != nil {
+			if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 				stopReason = normalizeLifecycleErr(grpcresult.InternalError, "关闭监听器失败", err)
 			}
 		}
@@ -582,25 +763,29 @@ func (p *Plugin) doStop(ctx context.Context) (stopReason *apperr.Error) {
 	// 2. 在独立私有 goroutine 中触发 GracefulStop
 	gracefulDone := make(chan struct{})
 	go func() {
-		p.server.GracefulStop()
+		srv.GracefulStop()
 		close(gracefulDone)
 	}()
 
 	// 3. 监控超时或取消通知
+	var forceDone <-chan struct{}
+	if forceCtx != nil {
+		forceDone = forceCtx.Done()
+	}
 	select {
 	case <-gracefulDone:
 		// 正常排空结束
 	case <-ctx.Done():
 		stopReason = normalizeLifecycleErr(grpcresult.InternalError, "停机等待被取消或超时", ctx.Err())
-		p.server.Stop()
-	case <-p.forceCtx.Done():
+		srv.Stop()
+	case <-forceDone:
 		// App 正常 Force 信号不作为 stopReason 失败错误
-		p.server.Stop()
+		srv.Stop()
 	}
 
 	// 4. 触发强制取消，确保接入此 forceCtx 的底层调用收到取消
-	if p.cancelForce != nil {
-		p.cancelForce()
+	if cancelForce != nil {
+		cancelForce()
 	}
 
 	// 等待 GracefulStop 流程真正退出（若被 Stop 打断，GracefulStop 会随之返回）
@@ -614,8 +799,8 @@ func (p *Plugin) doStop(ctx context.Context) (stopReason *apperr.Error) {
 	}
 
 	// 6. 显式关闭 listener（未 Serve 的 listener 不被 Server.GracefulStop 管理，幂等忽略 net.ErrClosed）
-	if p.listener != nil {
-		if err := p.listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+	if ln != nil {
+		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			stopReason = joinLifecycleErrs(stopReason, normalizeLifecycleErr(grpcresult.InternalError, "关闭监听器失败", err))
 		}
 	}
@@ -627,6 +812,12 @@ func (p *Plugin) getLifetimeCtx() context.Context {
 	p.lifetimeMu.RLock()
 	defer p.lifetimeMu.RUnlock()
 	return p.lifetimeCtx
+}
+
+func (p *Plugin) getForceCtx() context.Context {
+	p.stateMu.RLock()
+	defer p.stateMu.RUnlock()
+	return p.forceCtx
 }
 
 // extractRequestUUID 从元数据提取或生成 UUID。
@@ -676,8 +867,10 @@ func (p *Plugin) unaryBridgeInterceptor() grpc.UnaryServerInterceptor {
 		rpcCtx, cancelRPC := context.WithCancel(ctx)
 		defer cancelRPC()
 
-		stopAfterFunc := context.AfterFunc(p.forceCtx, cancelRPC)
-		defer stopAfterFunc()
+		if forceCtx := p.getForceCtx(); forceCtx != nil {
+			stopAfterFunc := context.AfterFunc(forceCtx, cancelRPC)
+			defer stopAfterFunc()
+		}
 
 		// 注入请求起始时间
 		rpcCtx = context.WithValue(rpcCtx, ctxkey.UserStartTimeKey, time.Now())
@@ -751,8 +944,10 @@ func (p *Plugin) streamBridgeInterceptor() grpc.StreamServerInterceptor {
 		rpcCtx, cancelRPC := context.WithCancel(rawCtx)
 		defer cancelRPC()
 
-		stopAfterFunc := context.AfterFunc(p.forceCtx, cancelRPC)
-		defer stopAfterFunc()
+		if forceCtx := p.getForceCtx(); forceCtx != nil {
+			stopAfterFunc := context.AfterFunc(forceCtx, cancelRPC)
+			defer stopAfterFunc()
+		}
 
 		rpcCtx = context.WithValue(rpcCtx, ctxkey.UserStartTimeKey, time.Now())
 		reqUUID := extractRequestUUID(rpcCtx)

@@ -20,12 +20,12 @@ help:
 	@echo "  make proto                    - 使用 buf 生成 gRPC / Protobuf 代码"
 	@echo "  make proto-check              - 校验生成的 gRPC / Protobuf 代码一致性"
 	@echo "  make check-generated          - 校验生成的 gRPC / Protobuf 代码一致性 (别名)"
-	@echo "  make tidy                     - 整理 14 个 v2 模块依赖"
+	@echo "  make tidy                     - 整理 15 个 v2 模块依赖"
 	@echo "  make error-codes-check        - 校验全库错误码词表、唯一性与源码归属"
-	@echo "  make error-contract-check     - 校验 14 个 v2 模块强类型错误契约与白名单台账"
-	@echo "  make test                     - 运行 14 个 v2 模块单元测试"
-	@echo "  make race                     - 运行 14 个 v2 模块竞态检测测试"
-	@echo "  make vet                      - go vet 检查 14 个 v2 模块"
+	@echo "  make error-contract-check     - 校验 15 个 v2 模块强类型错误契约与白名单台账"
+	@echo "  make test                     - 运行 15 个 v2 模块单元测试"
+	@echo "  make race                     - 运行 15 个 v2 模块竞态检测测试"
+	@echo "  make vet                      - go vet 检查 15 个 v2 模块"
 	@echo "  make lint                     - 文档规范 + 常规 Go 模块检查"
 	@echo "  make lint-docs                - Prettier + Markdownlint 检查文档和计划"
 	@echo "  make format-docs              - 格式化 docs/（含计划）与根 README.md"
@@ -49,7 +49,7 @@ help:
 	@echo "     → 无 AI 配置: gh release create --generate-notes"
 	@echo "  2. GitHub Action 监听 release published 事件"
 	@echo "     → 自动 bump 所有子模块 go.mod 依赖到 vX.Y.Z"
-	@echo "     → 按 14 个 v2 独立子模块统一依赖并校验 Release Manifest"
+	@echo "     → 按 15 个 v2 独立子模块统一依赖并校验 Release Manifest"
 	@echo "     → 为各子模块创建 <module-path>/vX.Y.Z 独立 tag"
 	@echo "     → 推送 commit 和 tags 到默认分支"
 	@echo ""
@@ -164,4 +164,4 @@ endif
 	rm -f "$$NOTES_FILE"; \
 	echo "✅ Release $(VERSION) 已创建"; \
 	echo "   👀 查看: https://github.com/bamboo-services/bamboo-base-go/releases/tag/$(VERSION)"; \
-	echo "   ⏳ GitHub Action 将自动为 14 个子模块打 tag (<module-path>/$(VERSION))"
+	echo "   ⏳ GitHub Action 将自动为 15 个子模块打 tag (<module-path>/$(VERSION))"

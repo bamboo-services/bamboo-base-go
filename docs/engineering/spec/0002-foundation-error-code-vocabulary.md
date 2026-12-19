@@ -92,6 +92,7 @@ errors.Is/errors.As 根因、JSON不含底层Err、HTTP信封/RPC Details脱敏�
 | `foundation/toolkit`         | `TOOLKIT_`          | 1              |
 | `plugins/cron`               | `CRON_`             | 1              |
 | `plugins/async`              | `ASYNC_`            | 2              |
+| `plugins/scheduler`          | `SCHEDULER_`        | 1              |
 
 ### P1登记记录（2026-11-09）
 
@@ -252,6 +253,7 @@ OK不制造失败信封；非标准/非法RPC状态不在这16项承诺内，需
 | 50039 | `CACHE_DRIVER_OPERATION_FAILED`           | `plugins/cache/driver`       | `OperationFailed`                | 缓存操作失败           | active |
 | 50040 | `CRON_SCHEDULER_ERROR`                    | `plugins/cron`               | `SchedulerError`                 | 定时调度器错误         | active |
 | 50041 | `ASYNC_POOL_ERROR`                        | `plugins/async`              | `PoolError`                      | 异步任务池错误         | active |
+| 50042 | `SCHEDULER_ERROR`                         | `plugins/scheduler`          | `SchedulerError`                 | 周期调度器错误         | active |
 | 50100 | `GRPC_UNIMPLEMENTED`                      | `plugins/grpc/grpcresult`    | `Unimplemented`                  | 功能未实现             | active |
 | 50200 | `HTTP_GATEWAY_ERROR`                      | `plugins/web-gin/httpresult` | `GatewayError`                   | 网关错误               | active |
 | 50300 | `HTTP_SERVICE_UNAVAILABLE`                | `plugins/web-gin/httpresult` | `ServiceUnavailable`             | 服务不可用             | active |

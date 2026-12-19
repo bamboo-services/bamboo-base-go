@@ -1,0 +1,6 @@
+github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0 h1:DywCaHa+DMlTsjGk7xPzK8VyhhRCnV3XkRhKByFrozI=
+github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0/go.mod h1:5luj2qpYbYboBGl2JjwRxkhnnJk0F+JUIyFRqvcnAwo=
+github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0 h1:ZTjDnjPynwPMYEr58l6TdZJfn1X0XE4DP+kTptLUUrA=
+github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0/go.mod h1:TCy/AZIROAjf2kZmmfEboz/4O7jficT8ZkQxWVLoHcU=
+github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=
+github.com/robfig/cron/v3 v3.0.1/go.mod h1:eQICP3HwyT7UooqI/z+Ov+PtYAWygg1TEWWzGIFLtro=

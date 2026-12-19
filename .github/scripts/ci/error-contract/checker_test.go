@@ -18,8 +18,8 @@ func TestLiveRepoContractAndWhitelist(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckRepo failed: %v", err)
 	}
-	if report.ModuleCount != 14 {
-		t.Fatalf("expected 14 workspace modules, got %d", report.ModuleCount)
+	if report.ModuleCount != 15 {
+		t.Fatalf("expected 15 workspace modules, got %d", report.ModuleCount)
 	}
 	if len(report.Violations) > 0 {
 		for _, v := range report.Violations {

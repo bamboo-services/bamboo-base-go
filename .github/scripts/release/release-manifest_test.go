@@ -38,8 +38,8 @@ func TestValidateManifest_Full14InitialVersionPasses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected valid initial manifest, got error: %v", err)
 	}
-	if len(norm.Modules) != 14 {
-		t.Fatalf("expected 14 modules, got %d", len(norm.Modules))
+	if len(norm.Modules) != len(canonicalModules) {
+		t.Fatalf("expected %d modules, got %d", len(canonicalModules), len(norm.Modules))
 	}
 }
 

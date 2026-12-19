@@ -41,6 +41,6 @@ func main() {
 		os.Exit(1)
 	}
 	if !*jsonOut {
-		fmt.Println("✅ 全部 14 个工作区模块的强类型错误契约与白名单台账均已通过校验！")
+		fmt.Printf("✅ 全部 %d 个工作区模块的强类型错误契约与白名单台账均已通过校验！\n", report.ModuleCount)
 	}
 }

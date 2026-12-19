@@ -101,6 +101,7 @@ EXACT_14_ALLOWLIST=(
 	"plugins/grpc"
 	"plugins/cron"
 	"plugins/async"
+	"plugins/scheduler"
 	"plugins/database/adapter/mysql"
 	"plugins/database/adapter/postgres"
 	"plugins/database/adapter/sqlite"
@@ -205,8 +206,8 @@ while IFS= read -r line || [ -n "${line}" ]; do
 done <"${MANIFEST}"
 
 MANIFEST_COUNT="${#DIRS[@]}"
-if [ "${MANIFEST_COUNT}" -ne 14 ]; then
-	echo "error: manifest must contain exactly 14 modules, got ${MANIFEST_COUNT}" >&2
+if [ "${MANIFEST_COUNT}" -ne 15 ]; then
+	echo "error: manifest must contain exactly 15 modules, got ${MANIFEST_COUNT}" >&2
 	exit 1
 fi
 

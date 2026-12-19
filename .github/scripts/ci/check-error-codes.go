@@ -36,6 +36,7 @@ var ownerPrefixes = map[string]string{
 	"plugins/email":              "EMAIL_",
 	"plugins/cron":               "CRON_",
 	"plugins/async":              "ASYNC_",
+	"plugins/scheduler":          "SCHEDULER_",
 }
 
 var outputPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$`)

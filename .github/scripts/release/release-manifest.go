@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// Allowed 14 v2 modules and their canonical paths
+// Allowed 15 v2 modules and their canonical paths
 var canonicalModules = map[string]string{
 	"foundation":                         "github.com/bamboo-services/bamboo-base-go/foundation/v2",
 	"application":                        "github.com/bamboo-services/bamboo-base-go/application/v2",
@@ -25,6 +25,7 @@ var canonicalModules = map[string]string{
 	"plugins/grpc":                       "github.com/bamboo-services/bamboo-base-go/plugins/grpc/v2",
 	"plugins/cron":                       "github.com/bamboo-services/bamboo-base-go/plugins/cron/v2",
 	"plugins/async":                      "github.com/bamboo-services/bamboo-base-go/plugins/async/v2",
+	"plugins/scheduler":                  "github.com/bamboo-services/bamboo-base-go/plugins/scheduler/v2",
 	"plugins/database/adapter/mysql":     "github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/mysql/v2",
 	"plugins/database/adapter/postgres":  "github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2",
 	"plugins/database/adapter/sqlite":    "github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2",
@@ -238,7 +239,7 @@ func ValidateManifest(manifest *ReleaseManifest, previous *ReleaseManifest, sour
 
 		expectedMod, ok := canonicalModules[cleanDir]
 		if !ok {
-			return nil, fmt.Errorf("directory %q is not in the allowed 14 v2 modules allowlist", cleanDir)
+			return nil, fmt.Errorf("directory %q is not in the allowed %d v2 modules allowlist", cleanDir, len(canonicalModules))
 		}
 
 		if entry.Module != expectedMod {

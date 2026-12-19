@@ -6,10 +6,10 @@ name: Release Modules
 #   2. 解析 release tag name → 提取版本号 vX.Y.Z
 #   3. 查找上一 root tag（排除子模块 tag 与 pseudo-version tag）→ 供 AI 生成对比范围
 #   4. 根据 .github/scripts/manifest/v2-modules.txt 权威清单，更新所有子模块 go.mod 中的 /v2 依赖到 vX.Y.Z
-#   5. 校验 14 个模块 go.mod 语法有效性
+#   5. 校验 15 个模块 go.mod 语法有效性
 #   6. 提交 bump commit
 #   7. 生成并用 release-manifest.go 严格校验 Release Manifest
-#   8. 为 14 个子模块打 tag，并实施失败重入与防漂移保护（禁止篡改已有 tag 对应 commit）
+#   8. 为 15 个子模块打 tag，并实施失败重入与防漂移保护（禁止篡改已有 tag 对应 commit）
 #   9. 推送 commit 和 tags 到默认分支
 #  10. （可选）配置 RELEASE_AI_API_KEY 密钥时：AI 生成并更新 Release Content（gh release edit）
 #  11. 上传精确 release-manifest.json 到 GitHub Release 资产
@@ -81,7 +81,7 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
-          # 从权威清单 .github/scripts/manifest/v2-modules.txt 读取 14 个模块
+          # 从权威清单 .github/scripts/manifest/v2-modules.txt 读取 15 个模块
           declare -a MOD_PATHS
           declare -a MOD_DIRS
 
@@ -91,8 +91,8 @@ jobs:
             MOD_PATHS+=("$mod_path")
           done < .github/scripts/manifest/v2-modules.txt
 
-          if [ "${#MOD_DIRS[@]}" -ne 14 ]; then
-            echo "❌ 权威模块清单计数异常: 期望 14 个, 实际读取到 ${#MOD_DIRS[@]} 个"
+          if [ "${#MOD_DIRS[@]}" -ne 15 ]; then
+            echo "❌ 权威模块清单计数异常: 期望 15 个, 实际读取到 ${#MOD_DIRS[@]} 个"
             exit 1
           fi
 
@@ -121,11 +121,11 @@ jobs:
             count=$((count + 1))
           done < .github/scripts/manifest/v2-modules.txt
 
-          if [ "$count" -ne 14 ]; then
-            echo "❌ 语法校验模块数不符: 期望 14 个, 实际处理 $count 个"
+          if [ "$count" -ne 15 ]; then
+            echo "❌ 语法校验模块数不符: 期望 15 个, 实际处理 $count 个"
             exit 1
           fi
-          echo "✅ 14 个模块 go.mod 语法校验全部通过"
+          echo "✅ 15 个模块 go.mod 语法校验全部通过"
 
       - name: Configure git
         run: |
@@ -191,8 +191,8 @@ jobs:
             count=$((count + 1))
           done < .github/scripts/manifest/v2-modules.txt
 
-          if [ "$count" -ne 14 ]; then
-            echo "❌ 打 tag 模块计数异常: 期望 14 个, 实际处理 $count 个"
+          if [ "$count" -ne 15 ]; then
+            echo "❌ 打 tag 模块计数异常: 期望 15 个, 实际处理 $count 个"
             exit 1
           fi
 
@@ -266,7 +266,7 @@ jobs:
             echo ""
             echo "AI 生成状态: ${{ steps.ai_notes.outputs.ai }}"
             echo ""
-            echo "### 14 个 v2 独立子模块 Tag 清单"
+            echo "### 15 个 v2 独立子模块 Tag 清单"
             echo ""
             echo "| 模块目录 | 模块路径 | Tag |"
             echo "|----------|----------|-----|"

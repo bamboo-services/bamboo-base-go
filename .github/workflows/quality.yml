@@ -45,11 +45,11 @@ jobs:
         run: make error-contract-check
       - name: Check all regular modules (lint & format)
         run: make lint-go
-      - name: Vet all 14 v2 modules
+      - name: Vet all 15 v2 modules
         run: make vet
-      - name: Test all 14 v2 modules
+      - name: Test all 15 v2 modules
         run: make test
-      - name: Test race on all 14 v2 modules
+      - name: Test race on all 15 v2 modules
         run: make race
       - name: Install protobuf tools to private bin
         run: |

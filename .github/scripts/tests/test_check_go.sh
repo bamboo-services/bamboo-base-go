@@ -49,6 +49,7 @@ plugins/web-gin
 plugins/grpc
 plugins/cron
 plugins/async
+plugins/scheduler
 plugins/database/adapter/mysql
 plugins/database/adapter/postgres
 plugins/database/adapter/sqlite
@@ -77,8 +78,8 @@ EOF
 setup_valid_repo
 (cd "${MOCK_REPO}" && bash .github/scripts/ci/check-go.sh test >/dev/null)
 count=$(wc -l <"${LOG_FILE}" | awk '{print $1}')
-if [ "${count}" -ne 14 ]; then
-	echo "FAIL Case 1: 期望 14 次 go 调用，实际: ${count}" >&2
+if [ "${count}" -ne 15 ]; then
+	echo "FAIL Case 1: 期望 15 次 go 调用，实际: ${count}" >&2
 	exit 1
 fi
 if ! grep -q "\-mod=readonly" "${LOG_FILE}"; then

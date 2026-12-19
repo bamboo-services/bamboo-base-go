@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# check-go.sh - 遍历 v2 精确 14 个模块执行 test / race / vet / tidy
+# check-go.sh - 遍历 v2 精确 15 个模块执行 test / race / vet / tidy
 # 严格按照 .github/scripts/manifest/v2-modules.txt 清单逐 module 执行，fail-fast 退出。
 # 根目录仅作为安装占位，不参与测试。
 # 兼容 macOS 自带 Bash 3.2+。
@@ -55,9 +55,9 @@ fi
 export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.25.11}"
 
 # ============================================================
-# 严格 14 个 v2 模块白名单与顺序定义（Bash 3.2 兼容）
+# 严格 15 个 v2 模块白名单与顺序定义（Bash 3.2 兼容）
 # ============================================================
-EXACT_14_DIRS="
+EXACT_15_DIRS="
 foundation
 application
 plugins/database
@@ -67,6 +67,7 @@ plugins/web-gin
 plugins/grpc
 plugins/cron
 plugins/async
+plugins/scheduler
 plugins/database/adapter/mysql
 plugins/database/adapter/postgres
 plugins/database/adapter/sqlite
@@ -76,7 +77,7 @@ plugins/database/adapter/oracle
 
 is_allowed_dir() {
 	target="$1"
-	for item in ${EXACT_14_DIRS}; do
+	for item in ${EXACT_15_DIRS}; do
 		if [ "${item}" = "${target}" ]; then
 			return 0
 		fi
@@ -120,9 +121,9 @@ while IFS= read -r raw_line || [ -n "${raw_line}" ]; do
 		;;
 	esac
 
-	# 必须严格属于 14 个固定白名单目录
+	# 必须严格属于 15 个固定白名单目录
 	if ! is_allowed_dir "${dir}"; then
-		echo "错误: 目录 '${dir}' 不在允许的 14 个 v2 模块白名单中" >&2
+		echo "错误: 目录 '${dir}' 不在允许的 15 个 v2 模块白名单中" >&2
 		exit 1
 	fi
 
@@ -155,14 +156,14 @@ while IFS= read -r raw_line || [ -n "${raw_line}" ]; do
 	PARSED_DIRS="${PARSED_DIRS} ${dir}"
 done <"${MANIFEST}"
 
-# 必须恰好 14 个条目，拒绝重复或缺失
-if [ "${manifest_count}" -ne 14 ]; then
-	echo "错误: 清单必须恰好包含 14 个独立 v2 模块，实际有效条目: ${manifest_count}" >&2
+# 必须恰好 15 个条目，拒绝重复或缺失
+if [ "${manifest_count}" -ne 15 ]; then
+	echo "错误: 清单必须恰好包含 15 个独立 v2 模块，实际有效条目: ${manifest_count}" >&2
 	exit 1
 fi
 
 # 确保白名单中的每一个目录都在清单中出现
-for req_dir in ${EXACT_14_DIRS}; do
+for req_dir in ${EXACT_15_DIRS}; do
 	found=0
 	for parsed in ${seen_dirs}; do
 		if [ "${parsed}" = "${req_dir}" ]; then
@@ -177,7 +178,7 @@ for req_dir in ${EXACT_14_DIRS}; do
 done
 
 # ============================================================
-# 阶段 2: 预检所有 14 个模块的真实 go.mod 声明
+# 阶段 2: 预检所有 15 个模块的真实 go.mod 声明
 # 在执行任何实际 go 命令前，全部校验通过才开始执行
 # ============================================================
 for dir in ${PARSED_DIRS}; do
@@ -207,7 +208,7 @@ for dir in ${PARSED_DIRS}; do
 	expected_mod="github.com/bamboo-services/bamboo-base-go/${dir}/v2"
 	idx=$((idx + 1))
 
-	echo "==> [${idx}/14] ${ACTION}: ${dir} (${expected_mod})"
+	echo "==> [${idx}/15] ${ACTION}: ${dir} (${expected_mod})"
 
 	case "${ACTION}" in
 	test)
@@ -225,4 +226,4 @@ for dir in ${PARSED_DIRS}; do
 	esac
 done
 
-echo "==> 全部 14 个 v2 模块 ${ACTION} 完成。"
+echo "==> 全部 15 个 v2 模块 ${ACTION} 完成。"
